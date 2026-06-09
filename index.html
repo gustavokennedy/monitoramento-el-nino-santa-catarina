@@ -4,8 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Monitor El Niño — Temperatura do Oceano em Tempo Real</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌊</text></svg>">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet-gesture-handling@1.2.2/dist/leaflet-gesture-handling.min.css">
+<script src="https://unpkg.com/leaflet-gesture-handling@1.2.2/dist/leaflet-gesture-handling.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
   :root {
@@ -42,7 +45,9 @@
     gap: 16px;
     padding: 0 24px 24px;
   }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; }
+  }
 
   .panel {
     background: var(--panel);
@@ -113,22 +118,77 @@
   td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
   #map {
-    height: 420px;
-    border-radius: 12px;
-    border: 1px solid #1f2d4d;
+    height: 460px;
+    border-radius: 16px;
+    border: 1px solid #243456;
+    box-shadow: 0 18px 48px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(76,201,240,0.08);
   }
+  .map-glass {
+    background: rgba(13,20,38,0.72);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(76,201,240,0.25);
+    border-radius: 12px;
+    color: var(--text);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    padding: 10px 12px;
+  }
+  .map-legend { width: 190px; }
+  .legend-title { font-size: 0.68rem; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+  .legend-gradient { height: 8px; border-radius: 4px; background: linear-gradient(90deg, #0d3b66, #118ab2, #06d6a0, #ffd166, #f8961e, #ef476f); }
+  .legend-scale { display: flex; justify-content: space-between; font-size: 0.65rem; color: var(--muted); margin-top: 4px; }
+  .map-info { font-size: 0.75rem; color: var(--muted); }
+  .map-info b { color: var(--text); }
+  .region-chip {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 999px;
+    border: 1px solid;
+    background: rgba(13,20,38,0.75);
+    backdrop-filter: blur(6px);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+  }
+  .region-badge {
+    width: 64px; height: 64px; border-radius: 50%;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    border: 2px solid rgba(255,255,255,0.85);
+    cursor: pointer;
+    transition: transform 0.15s ease;
+  }
+  .region-badge:hover { transform: scale(1.08); }
+  .rb-temp { font-size: 15px; font-weight: 800; line-height: 1; }
+  .rb-name { font-size: 8.5px; font-weight: 700; letter-spacing: 0.3px; margin-top: 3px; opacity: 0.85; }
+  .leaflet-tooltip.sst-tip {
+    background: rgba(13,20,38,0.88);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(76,201,240,0.35);
+    border-radius: 12px;
+    color: var(--text);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    padding: 9px 13px;
+  }
+  .leaflet-tooltip-top.sst-tip::before { border-top-color: rgba(76,201,240,0.35); }
+  .tip-temp { font-size: 1.15rem; font-weight: 800; }
+  .tip-meta { font-size: 0.68rem; color: var(--muted); margin-top: 2px; }
+  .leaflet-bar a, .leaflet-bar a:hover {
+    background: rgba(13,20,38,0.8);
+    color: var(--text);
+    border-bottom: 1px solid #243456;
+  }
+  .leaflet-control-attribution {
+    background: rgba(13,20,38,0.6) !important;
+    color: var(--muted) !important;
+    font-size: 10px;
+  }
+  .leaflet-control-attribution a { color: var(--accent) !important; }
   .right-col { display: flex; flex-direction: column; gap: 16px; }
   .chart-wrap { height: 240px; }
   h2 { font-size: 0.95rem; font-weight: 600; margin-bottom: 8px; color: var(--accent); }
 
-  .legend-sst {
-    display: flex; align-items: center; gap: 8px;
-    margin-top: 8px; color: var(--muted); font-size: 0.75rem;
-  }
-  .legend-bar {
-    flex: 1; height: 10px; border-radius: 5px;
-    background: linear-gradient(90deg, #0d3b66, #118ab2, #06d6a0, #ffd166, #f8961e, #ef476f);
-  }
   #error {
     display: none;
     background: #4a1126;
@@ -141,9 +201,38 @@
   footer { padding: 0 24px 20px; color: var(--muted); font-size: 0.72rem; line-height: 1.5; }
   footer a { color: var(--accent); }
   .leaflet-container { background: #0a1626; }
-  .region-label { color: #fff; font-size: 11px; font-weight: 600; text-shadow: 0 0 4px #000; white-space: nowrap; }
   .spin { animation: spin 1s linear infinite; display: inline-block; }
   @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- Responsivo: tablet e celular ---------- */
+  @media (max-width: 640px) {
+    header { padding: 14px 12px 8px; gap: 6px; }
+    header h1 { font-size: 1.15rem; }
+    header .sub { font-size: 0.75rem; }
+    #updated { margin-left: 0; width: 100%; font-size: 0.72rem; }
+    main { padding: 0 12px 16px; gap: 12px; }
+    #error { margin: 0 12px 12px; }
+    footer { padding: 0 12px 16px; }
+    .panel { padding: 12px; }
+    #map { height: 320px; border-radius: 12px; }
+    .chart-wrap { height: 200px; }
+    #ensoStatus { font-size: 1.3rem; }
+    #anomalyValue { font-size: 2.1rem; }
+    #probValue { font-size: 1.6rem; }
+    .news-list { grid-template-columns: 1fr; }
+    .map-legend { width: 150px; padding: 8px 10px; }
+    .legend-title { font-size: 0.6rem; }
+    .map-info { font-size: 0.68rem; padding: 7px 9px; }
+    .leaflet-tooltip.sst-tip { padding: 7px 10px; }
+    .tip-temp { font-size: 1rem; }
+    .region-badge { transform: scale(0.8); }
+    table { font-size: 0.78rem; }
+  }
+  @media (max-width: 380px) {
+    #map { height: 270px; }
+    .map-legend { display: none; } /* tela muito estreita: prioriza o oceano */
+    #anomalyValue { font-size: 1.8rem; }
+  }
 </style>
 </head>
 <body>
@@ -186,7 +275,6 @@
 
   <div class="right-col">
     <div id="map"></div>
-    <div class="legend-sst"><span>20 °C</span><div class="legend-bar"></div><span>31 °C</span></div>
     <div class="panel">
       <h2>TSM média diária por região — últimos 7 dias</h2>
       <div class="chart-wrap"><canvas id="chart"></canvas></div>
@@ -247,43 +335,125 @@ function inRegion(p, r) {
 }
 
 // ---------- Mapa ----------
-const map = L.map("map", { worldCopyJump: false }).setView([-2, -140], 3);
+// Em telas de toque, exige dois dedos para mover o mapa (um dedo rola a página)
+const isTouch = window.matchMedia("(pointer: coarse)").matches;
+const map = L.map("map", {
+  worldCopyJump: false,
+  gestureHandling: isTouch && typeof L.GestureHandling !== "undefined",
+  gestureHandlingOptions: {
+    text: {
+      touch: "Use dois dedos para mover o mapa",
+      scroll: "Use Ctrl + rolagem para dar zoom",
+      scrollMac: "Use ⌘ + rolagem para dar zoom",
+    },
+  },
+}).setView([-2, -140], 3);
 L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
   attribution: "&copy; OpenStreetMap &copy; CARTO",
   subdomains: "abcd",
 }).addTo(map);
+
+// pane dedicado ao campo de calor, abaixo dos vetores (retângulos/marcadores)
+const heatPane = map.createPane("heat");
+heatPane.style.zIndex = 350;
+heatPane.style.filter = "blur(2px) saturate(1.15)";
+let heatOverlay = null;
+const HEAT_BOUNDS = [[-13, -203], [9, -75]];
 
 for (const r of Object.values(REGIONS)) {
   // No mapa contínuo (lon desdobrada), o lado leste de uma região que cruza
   // a linha de data permanece em coordenada negativa
   const w = unfold(r.lonWest), e = r.lonEast;
   L.rectangle([[r.latMin, w], [r.latMax, e]], {
-    color: r.color, weight: 1.5, fill: false, dashArray: "6 4",
+    color: r.color, weight: 1.2, fill: true, fillColor: r.color, fillOpacity: 0.04,
+    dashArray: "2 6", lineCap: "round", interactive: false,
   }).addTo(map);
-  L.marker([r.latMax + 1.5, (w + e) / 2], {
-    icon: L.divIcon({ className: "region-label", html: r.name, iconSize: [70, 14] }),
+  L.marker([r.latMax + 2, (w + e) / 2], {
+    icon: L.divIcon({
+      className: "",
+      html: `<span class="region-chip" style="border-color:${r.color};color:${r.color}">${r.name}</span>`,
+      iconSize: [90, 22], iconAnchor: [45, 11],
+    }),
     interactive: false,
   }).addTo(map);
 }
 
-const markerLayer = L.layerGroup().addTo(map);
+const badgeLayer = L.layerGroup().addTo(map);
+
+// legenda e resumo flutuantes dentro do mapa
+const legendCtl = L.control({ position: "bottomleft" });
+legendCtl.onAdd = () => {
+  const div = L.DomUtil.create("div", "map-glass map-legend");
+  div.innerHTML = `<div class="legend-title">TSM — superfície do mar (°C)</div>
+    <div class="legend-gradient"></div>
+    <div class="legend-scale"><span>20</span><span>22</span><span>24</span><span>26</span><span>28</span><span>31</span></div>`;
+  return div;
+};
+legendCtl.addTo(map);
+
+const infoCtl = L.control({ position: "topright" });
+infoCtl.onAdd = () => {
+  const div = L.DomUtil.create("div", "map-glass map-info");
+  div.id = "mapInfo";
+  div.textContent = "Carregando dados…";
+  return div;
+};
+infoCtl.addTo(map);
 
 // Escala de cor para TSM (20–31 °C)
-function sstColor(t) {
-  const stops = [
-    [20, [13, 59, 102]], [22, [17, 138, 178]], [24, [6, 214, 160]],
-    [26, [255, 209, 102]], [28, [248, 150, 30]], [31, [239, 71, 111]],
-  ];
-  if (t <= stops[0][0]) return `rgb(${stops[0][1]})`;
-  if (t >= stops.at(-1)[0]) return `rgb(${stops.at(-1)[1]})`;
-  for (let i = 0; i < stops.length - 1; i++) {
-    const [t0, c0] = stops[i], [t1, c1] = stops[i + 1];
+const SST_STOPS = [
+  [20, [13, 59, 102]], [22, [17, 138, 178]], [24, [6, 214, 160]],
+  [26, [255, 209, 102]], [28, [248, 150, 30]], [31, [239, 71, 111]],
+];
+function sstRGB(t) {
+  if (t <= SST_STOPS[0][0]) return SST_STOPS[0][1];
+  if (t >= SST_STOPS.at(-1)[0]) return SST_STOPS.at(-1)[1];
+  for (let i = 0; i < SST_STOPS.length - 1; i++) {
+    const [t0, c0] = SST_STOPS[i], [t1, c1] = SST_STOPS[i + 1];
     if (t >= t0 && t <= t1) {
       const f = (t - t0) / (t1 - t0);
-      const c = c0.map((v, k) => Math.round(v + f * (c1[k] - v)));
-      return `rgb(${c})`;
+      return c0.map((v, k) => Math.round(v + f * (c1[k] - v)));
     }
   }
+  return SST_STOPS.at(-1)[1];
+}
+const sstColor = t => `rgb(${sstRGB(t)})`;
+
+// Campo contínuo de temperatura por interpolação IDW dos pontos amostrados,
+// desenhado num canvas e aplicado como ImageOverlay
+function renderHeatField(points) {
+  const latMin = HEAT_BOUNDS[0][0], lonMin = HEAT_BOUNDS[0][1];
+  const latMax = HEAT_BOUNDS[1][0], lonMax = HEAT_BOUNDS[1][1];
+  const W = 512, H = 88;
+  const pts = points.filter(p => p.sst != null).map(p => ({ x: unfold(p.lon), y: p.lat, v: p.sst }));
+  if (pts.length < 3) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  const img = ctx.createImageData(W, H);
+  for (let j = 0; j < H; j++) {
+    const lat = latMax - (j + 0.5) * (latMax - latMin) / H;
+    for (let i = 0; i < W; i++) {
+      const lon = lonMin + (i + 0.5) * (lonMax - lonMin) / W;
+      let num = 0, den = 0, min2 = Infinity;
+      for (const p of pts) {
+        const dx = lon - p.x, dy = (lat - p.y) * 2.2; // grade tem espaçamento menor em latitude
+        const d2 = dx * dx + dy * dy + 0.05;
+        const w = 1 / (d2 * d2);
+        num += w * p.v; den += w;
+        if (d2 < min2) min2 = d2;
+      }
+      const dist = Math.sqrt(min2);
+      const alpha = dist >= 13 ? 0 : dist <= 7 ? 1 : (13 - dist) / 6; // esmaece longe dos pontos
+      if (alpha <= 0) continue;
+      const [r, g, b] = sstRGB(num / den);
+      const k = (j * W + i) * 4;
+      img.data[k] = r; img.data[k + 1] = g; img.data[k + 2] = b;
+      img.data[k + 3] = Math.round(alpha * 165);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas.toDataURL();
 }
 
 // ---------- Gráfico ----------
@@ -387,16 +557,13 @@ async function update() {
       return { ...p, sst: val, when, daily: dailyMeans(results[i].hourly) };
     });
 
-    // marcadores no mapa
-    markerLayer.clearLayers();
-    for (const p of points) {
-      if (p.sst == null) continue;
-      L.circleMarker([p.lat, unfold(p.lon)], {
-        radius: 9, weight: 1, color: "#0b1220",
-        fillColor: sstColor(p.sst), fillOpacity: 0.92,
-      }).bindTooltip(
-        `<b>${fmt(p.sst)}</b><br>lat ${p.lat}, lon ${p.lon}<br><small>${p.when} UTC</small>`
-      ).addTo(markerLayer);
+    // campo de calor interpolado
+    const heatUrl = renderHeatField(points);
+    if (heatUrl) {
+      if (heatOverlay) heatOverlay.setUrl(heatUrl);
+      else heatOverlay = L.imageOverlay(heatUrl, HEAT_BOUNDS, {
+        opacity: 0.8, interactive: false, pane: "heat",
+      }).addTo(map);
     }
 
     // médias regionais atuais
@@ -405,6 +572,12 @@ async function update() {
       const vals = points.filter(p => inRegion(p, r) && p.sst != null).map(p => p.sst);
       regionStats[key] = mean(vals);
     }
+
+    // resumo flutuante no mapa
+    const nPts = points.filter(p => p.sst != null).length;
+    const sst34 = regionStats.nino34;
+    document.getElementById("mapInfo").innerHTML =
+      `<b>${nPts}</b> pontos · Niño 3.4: <b style="color:${sst34 != null ? sstColor(sst34) : "inherit"}">${fmt(sst34, 2)}</b>`;
 
     // anomalia Niño 3.4
     const month = new Date().getUTCMonth();
@@ -417,6 +590,39 @@ async function update() {
     av.style.color = cls.color;
     const pct = anom34 == null ? 50 : Math.max(0, Math.min(100, (anom34 + 2.5) / 5 * 100));
     document.getElementById("needle").style.left = pct + "%";
+
+    // círculo com a TSM média no centro de cada região
+    badgeLayer.clearLayers();
+    for (const [key, r] of Object.entries(REGIONS)) {
+      const sst = regionStats[key];
+      if (sst == null) continue;
+      const vals = points.filter(p => inRegion(p, r) && p.sst != null).map(p => p.sst);
+      const w = unfold(r.lonWest), e = r.lonEast;
+      const [cr, cg, cb] = sstRGB(sst);
+      // texto escuro sobre fundos claros (amarelo/verde), branco sobre escuros
+      const lum = (0.299 * cr + 0.587 * cg + 0.114 * cb) / 255;
+      const txtColor = lum > 0.62 ? "#0b1220" : "#fff";
+      const an = key === "nino34" ? anom34 : null;
+      const html = `<div class="region-badge" style="
+          background: radial-gradient(circle at 35% 30%, rgba(255,255,255,0.28), transparent 60%), rgb(${cr},${cg},${cb});
+          color: ${txtColor};
+          box-shadow: 0 6px 18px rgba(0,0,0,0.5), 0 0 22px rgba(${cr},${cg},${cb},0.55);">
+        <span class="rb-temp">${sst.toFixed(1).replace(".", ",")}°</span>
+        <span class="rb-name">${r.name}</span>
+      </div>`;
+      const badge = L.marker([(r.latMin + r.latMax) / 2, (w + e) / 2], {
+        icon: L.divIcon({ className: "", html, iconSize: [64, 64], iconAnchor: [32, 32] }),
+        keyboard: false,
+      }).bindTooltip(
+        `<div class="tip-temp" style="color:${sstColor(sst)}">${fmt(sst, 2)}</div>
+         <div class="tip-meta">${r.name} — média de ${vals.length} pontos</div>
+         <div class="tip-meta">mín ${fmt(Math.min(...vals))} · máx ${fmt(Math.max(...vals))}</div>
+         ${an != null ? `<div class="tip-meta">anomalia <b>${fmt(an, 2, true)}</b> vs. climatologia</div>` : ""}`,
+        { className: "sst-tip", direction: "top", offset: [0, -34], opacity: 1 }
+      );
+      badge.on("click", () => map.fitBounds([[r.latMin, w], [r.latMax, e]], { padding: [40, 40] }));
+      badge.addTo(badgeLayer);
+    }
 
     // tabela de regiões
     document.getElementById("regionTable").innerHTML = Object.entries(REGIONS).map(([key, r]) => {
