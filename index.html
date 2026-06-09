@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Monitor El Niño — Temperatura do Oceano em Tempo Real</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0b1220;
+    --panel: #121c30;
+    --panel2: #182440;
+    --text: #e8eefb;
+    --muted: #93a4c3;
+    --accent: #4cc9f0;
+    --warm: #ef476f;
+    --cool: #118ab2;
+    --neutral: #8d99ae;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  header {
+    padding: 18px 24px 10px;
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  header h1 { font-size: 1.35rem; font-weight: 600; }
+  header .sub { color: var(--muted); font-size: 0.85rem; }
+  #updated { margin-left: auto; color: var(--muted); font-size: 0.8rem; }
+  main {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    gap: 16px;
+    padding: 0 24px 24px;
+  }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid #1f2d4d;
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .status-card { text-align: center; }
+  .status-card .label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1px; }
+  #ensoStatus {
+    font-size: 1.6rem;
+    font-weight: 700;
+    margin: 8px 0 2px;
+  }
+  #anomalyValue { font-size: 2.6rem; font-weight: 800; }
+  #anomalyDesc { color: var(--muted); font-size: 0.8rem; margin-top: 6px; line-height: 1.4; }
+
+  .gauge {
+    height: 14px;
+    border-radius: 7px;
+    margin: 14px 0 4px;
+    background: linear-gradient(90deg, #073b4c, #118ab2, #cfd8dc, #f8961e, #ef476f);
+    position: relative;
+  }
+  .gauge .needle {
+    position: absolute;
+    top: -5px;
+    width: 4px;
+    height: 24px;
+    background: #fff;
+    border-radius: 2px;
+    transform: translateX(-50%);
+    transition: left 0.8s ease;
+    box-shadow: 0 0 6px rgba(255,255,255,0.7);
+  }
+  .gauge-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.7rem; }
+
+  .prob-block { margin-top: 16px; border-top: 1px solid #243456; padding-top: 12px; }
+  #probValue { font-size: 2rem; font-weight: 800; margin: 6px 0; }
+  .prob-bar { height: 10px; border-radius: 5px; background: #1a2745; overflow: hidden; }
+  #probFill { height: 100%; width: 0; border-radius: 5px; transition: width 0.8s ease, background 0.8s ease; }
+  #trendInfo { color: var(--muted); font-size: 0.75rem; margin-top: 6px; }
+
+  .news-panel { grid-column: 1 / -1; }
+  .news-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 10px;
+    font-size: 0.82rem;
+  }
+  .news-item {
+    background: var(--panel2);
+    border: 1px solid #243456;
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .news-item a { color: var(--text); text-decoration: none; font-weight: 600; line-height: 1.35; display: block; }
+  .news-item a:hover { color: var(--accent); }
+  .news-meta { color: var(--muted); font-size: 0.72rem; }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 0.85rem; }
+  th { color: var(--muted); text-align: left; font-weight: 500; padding: 4px 6px; border-bottom: 1px solid #243456; }
+  td { padding: 6px; border-bottom: 1px solid #1a2745; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  #map {
+    height: 420px;
+    border-radius: 12px;
+    border: 1px solid #1f2d4d;
+  }
+  .right-col { display: flex; flex-direction: column; gap: 16px; }
+  .chart-wrap { height: 240px; }
+  h2 { font-size: 0.95rem; font-weight: 600; margin-bottom: 8px; color: var(--accent); }
+
+  .legend-sst {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 8px; color: var(--muted); font-size: 0.75rem;
+  }
+  .legend-bar {
+    flex: 1; height: 10px; border-radius: 5px;
+    background: linear-gradient(90deg, #0d3b66, #118ab2, #06d6a0, #ffd166, #f8961e, #ef476f);
+  }
+  #error {
+    display: none;
+    background: #4a1126;
+    border: 1px solid #ef476f;
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin: 0 24px 16px;
+    font-size: 0.85rem;
+  }
+  footer { padding: 0 24px 20px; color: var(--muted); font-size: 0.72rem; line-height: 1.5; }
+  footer a { color: var(--accent); }
+  .leaflet-container { background: #0a1626; }
+  .region-label { color: #fff; font-size: 11px; font-weight: 600; text-shadow: 0 0 4px #000; white-space: nowrap; }
+  .spin { animation: spin 1s linear infinite; display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🌊 Monitor El Niño</h1>
+  <span class="sub">Temperatura da superfície do mar (TSM) no Pacífico Equatorial — dados Open-Meteo Marine</span>
+  <span id="updated">Carregando<span class="spin">⟳</span></span>
+</header>
+
+<div id="error"></div>
+
+<main>
+  <div class="left-col" style="display:flex;flex-direction:column;gap:16px;">
+    <div class="panel status-card">
+      <div class="label">Condição ENSO (região Niño 3.4)</div>
+      <div id="ensoStatus">—</div>
+      <div id="anomalyValue">—</div>
+      <div class="gauge"><div class="needle" id="needle" style="left:50%"></div></div>
+      <div class="gauge-labels"><span>−2,5°C</span><span>La Niña</span><span>Neutro</span><span>El Niño</span><span>+2,5°C</span></div>
+      <div id="anomalyDesc">Anomalia = TSM atual − média climatológica do mês (1991–2020, aprox.). El Niño quando ≥ +0,5 °C; La Niña quando ≤ −0,5 °C.</div>
+
+      <div class="prob-block">
+        <div class="label">Probabilidade de condições de El Niño</div>
+        <div id="probValue">—</div>
+        <div class="prob-bar"><div id="probFill"></div></div>
+        <div id="trendInfo">—</div>
+        <div style="margin-top:8px;color:var(--muted);font-size:0.8rem;line-height:1.4">Estimativa heurística: anomalia atual projetada com a tendência dos últimos 7 dias sobre o limiar de +0,5 °C. Não substitui a previsão oficial probabilística da NOAA/CPC.</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Regiões de monitoramento</h2>
+      <table>
+        <thead><tr><th>Região</th><th style="text-align:right">TSM média</th><th style="text-align:right">Anomalia</th></tr></thead>
+        <tbody id="regionTable"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="right-col">
+    <div id="map"></div>
+    <div class="legend-sst"><span>20 °C</span><div class="legend-bar"></div><span>31 °C</span></div>
+    <div class="panel">
+      <h2>TSM média diária por região — últimos 7 dias</h2>
+      <div class="chart-wrap"><canvas id="chart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="panel news-panel">
+    <h2>📰 El Niño em Santa Catarina</h2>
+    <div id="newsList" class="news-list">Carregando notícias…</div>
+  </div>
+</main>
+
+<footer>
+  Fonte dos dados: <a href="https://open-meteo.com/" target="_blank">Open-Meteo Marine API</a> (modelos oceânicos, atualização horária).
+  A anomalia exibida usa uma climatologia mensal aproximada (base 1991–2020) embutida na aplicação e serve como indicador; o índice oficial é o
+  <a href="https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/ensostuff/ONI_v5.php" target="_blank">ONI da NOAA</a>, calculado com média móvel de 3 meses (ERSSTv5).
+  Atualização automática a cada 10 minutos. A probabilidade de El Niño exibida é uma estimativa heurística desta aplicação — a previsão oficial probabilística é publicada pelo
+  <a href="https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/" target="_blank">NOAA/CPC</a>.
+  Notícias: Google News (busca por “El Niño” + Santa Catarina), atualizadas a cada 30 minutos via rss2json.
+</footer>
+
+<script>
+"use strict";
+
+// ---------- Regiões oficiais de monitoramento ENSO ----------
+// Longitudes em convenção -180..180; Niño 4 cruza a linha de data (160E a 150W).
+const REGIONS = {
+  "nino12": { name: "Niño 1+2", latMin: -10, latMax: 0,  lonWest: -90,  lonEast: -80,  color: "#ffd166" },
+  "nino3":  { name: "Niño 3",   latMin: -5,  latMax: 5,  lonWest: -150, lonEast: -90,  color: "#06d6a0" },
+  "nino34": { name: "Niño 3.4", latMin: -5,  latMax: 5,  lonWest: -170, lonEast: -120, color: "#4cc9f0" },
+  "nino4":  { name: "Niño 4",   latMin: -5,  latMax: 5,  lonWest: 160,  lonEast: -150, color: "#b388eb" },
+};
+
+// Climatologia mensal aproximada da TSM na região Niño 3.4 (OISST, base 1991–2020), °C.
+const CLIM_NINO34 = [26.6, 26.8, 27.2, 27.7, 27.9, 27.7, 27.3, 26.9, 26.8, 26.8, 26.7, 26.6];
+
+// ---------- Grade de pontos de amostragem ----------
+function buildGrid() {
+  const pts = [];
+  const lats = [-4, 0, 4];
+  // Faixa equatorial: de 165E até 95W (cobre Niño 4, 3.4 e 3)
+  const lons = [165, 175, -175, -165, -155, -145, -135, -125, -115, -105, -95];
+  for (const lat of lats) for (const lon of lons) pts.push({ lat, lon });
+  // Niño 1+2 (costa do Peru/Equador)
+  for (const lat of [-2, -5, -8]) for (const lon of [-89, -85]) pts.push({ lat, lon });
+  return pts;
+}
+const GRID = buildGrid();
+
+// Longitude "desdobrada" para um mapa contínuo centrado no Pacífico
+const unfold = lon => (lon > 0 ? lon - 360 : lon);
+
+function inRegion(p, r) {
+  if (p.lat < r.latMin || p.lat > r.latMax) return false;
+  if (r.lonWest <= r.lonEast) return p.lon >= r.lonWest && p.lon <= r.lonEast;
+  // região que cruza a linha de data
+  return p.lon >= r.lonWest || p.lon <= r.lonEast;
+}
+
+// ---------- Mapa ----------
+const map = L.map("map", { worldCopyJump: false }).setView([-2, -140], 3);
+L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+  attribution: "&copy; OpenStreetMap &copy; CARTO",
+  subdomains: "abcd",
+}).addTo(map);
+
+for (const r of Object.values(REGIONS)) {
+  // No mapa contínuo (lon desdobrada), o lado leste de uma região que cruza
+  // a linha de data permanece em coordenada negativa
+  const w = unfold(r.lonWest), e = r.lonEast;
+  L.rectangle([[r.latMin, w], [r.latMax, e]], {
+    color: r.color, weight: 1.5, fill: false, dashArray: "6 4",
+  }).addTo(map);
+  L.marker([r.latMax + 1.5, (w + e) / 2], {
+    icon: L.divIcon({ className: "region-label", html: r.name, iconSize: [70, 14] }),
+    interactive: false,
+  }).addTo(map);
+}
+
+const markerLayer = L.layerGroup().addTo(map);
+
+// Escala de cor para TSM (20–31 °C)
+function sstColor(t) {
+  const stops = [
+    [20, [13, 59, 102]], [22, [17, 138, 178]], [24, [6, 214, 160]],
+    [26, [255, 209, 102]], [28, [248, 150, 30]], [31, [239, 71, 111]],
+  ];
+  if (t <= stops[0][0]) return `rgb(${stops[0][1]})`;
+  if (t >= stops.at(-1)[0]) return `rgb(${stops.at(-1)[1]})`;
+  for (let i = 0; i < stops.length - 1; i++) {
+    const [t0, c0] = stops[i], [t1, c1] = stops[i + 1];
+    if (t >= t0 && t <= t1) {
+      const f = (t - t0) / (t1 - t0);
+      const c = c0.map((v, k) => Math.round(v + f * (c1[k] - v)));
+      return `rgb(${c})`;
+    }
+  }
+}
+
+// ---------- Gráfico ----------
+const chart = new Chart(document.getElementById("chart"), {
+  type: "line",
+  data: { labels: [], datasets: [] },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: "index", intersect: false },
+    scales: {
+      x: { ticks: { color: "#93a4c3" }, grid: { color: "#1a2745" } },
+      y: { ticks: { color: "#93a4c3", callback: v => v + " °C" }, grid: { color: "#1a2745" } },
+    },
+    plugins: { legend: { labels: { color: "#e8eefb", boxWidth: 14 } } },
+  },
+});
+
+// ---------- Busca e processamento dos dados ----------
+async function fetchData() {
+  const lats = GRID.map(p => p.lat).join(",");
+  const lons = GRID.map(p => p.lon).join(",");
+  const url = `https://marine-api.open-meteo.com/v1/marine?latitude=${lats}&longitude=${lons}` +
+    `&hourly=sea_surface_temperature&past_days=7&forecast_days=1&timezone=UTC`;
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`API respondeu ${resp.status}`);
+  const data = await resp.json();
+  return Array.isArray(data) ? data : [data];
+}
+
+// Último valor horário não nulo até a hora atual (UTC)
+function latestValue(hourly, nowIso) {
+  const { time, sea_surface_temperature: sst } = hourly;
+  let val = null, when = null;
+  for (let i = 0; i < time.length; i++) {
+    if (time[i] > nowIso) break;
+    if (sst[i] != null) { val = sst[i]; when = time[i]; }
+  }
+  return { val, when };
+}
+
+function dailyMeans(hourly) {
+  const out = {};
+  const { time, sea_surface_temperature: sst } = hourly;
+  for (let i = 0; i < time.length; i++) {
+    if (sst[i] == null) continue;
+    const day = time[i].slice(0, 10);
+    (out[day] ??= []).push(sst[i]);
+  }
+  return Object.fromEntries(Object.entries(out).map(([d, v]) => [d, v.reduce((a, b) => a + b) / v.length]));
+}
+
+const mean = arr => arr.length ? arr.reduce((a, b) => a + b) / arr.length : null;
+const fmt = (v, dec = 1, sign = false) =>
+  v == null ? "—" : (sign && v > 0 ? "+" : "") + v.toFixed(dec).replace(".", ",") + " °C";
+
+// Inclinação por regressão linear simples (°C por dia), ignorando dias sem dado
+function linearSlope(ys) {
+  const pts = ys.map((y, i) => [i, y]).filter(([, y]) => y != null);
+  if (pts.length < 3) return 0;
+  const n = pts.length;
+  const sx = pts.reduce((a, [x]) => a + x, 0);
+  const sy = pts.reduce((a, [, y]) => a + y, 0);
+  const sxx = pts.reduce((a, [x]) => a + x * x, 0);
+  const sxy = pts.reduce((a, [x, y]) => a + x * y, 0);
+  return (n * sxy - sx * sy) / (n * sxx - sx * sx);
+}
+
+// Heurística: anomalia projetada (atual + meia semana de tendência) numa curva
+// logística centrada no limiar de El Niño (+0,5 °C)
+function elNinoProbability(anom, slopePerDay) {
+  if (anom == null) return null;
+  const projected = anom + slopePerDay * 3.5;
+  return 1 / (1 + Math.exp(-(projected - 0.5) / 0.35));
+}
+
+function classify(anom) {
+  if (anom == null) return { label: "—", color: "var(--neutral)" };
+  if (anom >= 0.5) {
+    const s = anom >= 2.0 ? "muito forte" : anom >= 1.5 ? "forte" : anom >= 1.0 ? "moderado" : "fraco";
+    return { label: `🔴 El Niño (${s})`, color: "var(--warm)" };
+  }
+  if (anom <= -0.5) {
+    const s = anom <= -2.0 ? "muito forte" : anom <= -1.5 ? "forte" : anom <= -1.0 ? "moderada" : "fraca";
+    return { label: `🔵 La Niña (${s})`, color: "var(--cool)" };
+  }
+  return { label: "⚪ Neutro", color: "var(--neutral)" };
+}
+
+async function update() {
+  const updatedEl = document.getElementById("updated");
+  const errEl = document.getElementById("error");
+  try {
+    updatedEl.innerHTML = 'Atualizando <span class="spin">⟳</span>';
+    const results = await fetchData();
+    const nowIso = new Date().toISOString().slice(0, 13) + ":00";
+
+    // valor atual por ponto
+    const points = GRID.map((p, i) => {
+      const { val, when } = latestValue(results[i].hourly, nowIso);
+      return { ...p, sst: val, when, daily: dailyMeans(results[i].hourly) };
+    });
+
+    // marcadores no mapa
+    markerLayer.clearLayers();
+    for (const p of points) {
+      if (p.sst == null) continue;
+      L.circleMarker([p.lat, unfold(p.lon)], {
+        radius: 9, weight: 1, color: "#0b1220",
+        fillColor: sstColor(p.sst), fillOpacity: 0.92,
+      }).bindTooltip(
+        `<b>${fmt(p.sst)}</b><br>lat ${p.lat}, lon ${p.lon}<br><small>${p.when} UTC</small>`
+      ).addTo(markerLayer);
+    }
+
+    // médias regionais atuais
+    const regionStats = {};
+    for (const [key, r] of Object.entries(REGIONS)) {
+      const vals = points.filter(p => inRegion(p, r) && p.sst != null).map(p => p.sst);
+      regionStats[key] = mean(vals);
+    }
+
+    // anomalia Niño 3.4
+    const month = new Date().getUTCMonth();
+    const anom34 = regionStats.nino34 != null ? regionStats.nino34 - CLIM_NINO34[month] : null;
+    const cls = classify(anom34);
+    document.getElementById("ensoStatus").textContent = cls.label;
+    document.getElementById("ensoStatus").style.color = cls.color;
+    const av = document.getElementById("anomalyValue");
+    av.textContent = fmt(anom34, 2, true);
+    av.style.color = cls.color;
+    const pct = anom34 == null ? 50 : Math.max(0, Math.min(100, (anom34 + 2.5) / 5 * 100));
+    document.getElementById("needle").style.left = pct + "%";
+
+    // tabela de regiões
+    document.getElementById("regionTable").innerHTML = Object.entries(REGIONS).map(([key, r]) => {
+      const sst = regionStats[key];
+      const an = key === "nino34" ? anom34 : null;
+      return `<tr>
+        <td><span style="color:${r.color}">●</span> ${r.name}</td>
+        <td class="num">${fmt(sst, 2)}</td>
+        <td class="num" style="color:${an == null ? "var(--muted)" : an >= 0.5 ? "var(--warm)" : an <= -0.5 ? "var(--cool)" : "var(--text)"}">${an == null ? "–" : fmt(an, 2, true)}</td>
+      </tr>`;
+    }).join("");
+
+    // gráfico: média diária por região
+    const today = new Date().toISOString().slice(0, 10);
+    const days = [...new Set(points.flatMap(p => Object.keys(p.daily)))].sort().filter(d => d <= today);
+    chart.data.labels = days.map(d => d.slice(5).replace("-", "/"));
+    chart.data.datasets = Object.entries(REGIONS).map(([key, r]) => ({
+      label: r.name,
+      data: days.map(d => {
+        const vals = points.filter(p => inRegion(p, r) && p.daily[d] != null).map(p => p.daily[d]);
+        return vals.length ? +mean(vals).toFixed(2) : null;
+      }),
+      borderColor: r.color,
+      backgroundColor: r.color,
+      tension: 0.3,
+      pointRadius: 2.5,
+    }));
+    chart.update();
+
+    // probabilidade de El Niño: anomalia atual + tendência da TSM no Niño 3.4
+    const daily34 = days.map(d => {
+      const vals = points.filter(p => inRegion(p, REGIONS.nino34) && p.daily[d] != null).map(p => p.daily[d]);
+      return vals.length ? mean(vals) : null;
+    });
+    const slope = linearSlope(daily34);
+    const prob = elNinoProbability(anom34, slope);
+    const probEl = document.getElementById("probValue");
+    const fillEl = document.getElementById("probFill");
+    if (prob == null) {
+      probEl.textContent = "—";
+    } else {
+      const pctProb = Math.round(prob * 100);
+      const col = pctProb >= 70 ? "var(--warm)" : pctProb >= 40 ? "#f8961e" : "var(--cool)";
+      probEl.textContent = pctProb + "%";
+      probEl.style.color = col;
+      fillEl.style.width = pctProb + "%";
+      fillEl.style.background = col;
+      const weekly = slope * 7;
+      const arrow = weekly > 0.05 ? "↗ aquecendo" : weekly < -0.05 ? "↘ esfriando" : "→ estável";
+      document.getElementById("trendInfo").textContent =
+        `Tendência da TSM (7 dias): ${weekly >= 0 ? "+" : ""}${weekly.toFixed(2).replace(".", ",")} °C/semana ${arrow}`;
+    }
+
+    errEl.style.display = "none";
+    updatedEl.textContent = "Atualizado às " + new Date().toLocaleTimeString("pt-BR") + " (local) · próxima em 10 min";
+  } catch (e) {
+    errEl.textContent = "Erro ao buscar dados: " + e.message + " — nova tentativa na próxima atualização.";
+    errEl.style.display = "block";
+    updatedEl.textContent = "Falha na atualização";
+  }
+}
+
+// ---------- Notícias: El Niño em Santa Catarina ----------
+const escapeHtml = s => s.replace(/[&<>"']/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function loadNews() {
+  const el = document.getElementById("newsList");
+  try {
+    const rss = "https://news.google.com/rss/search?q=" +
+      encodeURIComponent('"el niño" santa catarina') + "&hl=pt-BR&gl=BR&ceid=BR:pt-419";
+    const resp = await fetch("https://api.rss2json.com/v1/api.json?rss_url=" + encodeURIComponent(rss));
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const data = await resp.json();
+    if (data.status !== "ok" || !data.items?.length) throw new Error("feed sem resultados");
+
+    const items = data.items
+      .slice()
+      .sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate))
+      .slice(0, 10);
+
+    el.innerHTML = items.map(it => {
+      const d = new Date(it.pubDate);
+      const date = isNaN(d) ? "" : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
+      // títulos do Google News terminam com " - Fonte"
+      const m = it.title.match(/^(.*)\s-\s([^-]+)$/);
+      const title = escapeHtml(m ? m[1] : it.title);
+      const source = escapeHtml(m ? m[2].trim() : (it.author || ""));
+      return `<div class="news-item">
+        <a href="${escapeHtml(it.link)}" target="_blank" rel="noopener">${title}</a>
+        <div class="news-meta">${source}${source && date ? " · " : ""}${date}</div>
+      </div>`;
+    }).join("");
+  } catch (e) {
+    el.innerHTML = `<span style="color:var(--muted)">Não foi possível carregar as notícias agora (${escapeHtml(e.message)}). Nova tentativa automática em 30 min.</span>`;
+  }
+}
+
+update();
+loadNews();
+setInterval(update, 10 * 60 * 1000);
+setInterval(loadNews, 30 * 60 * 1000);
+</script>
+</body>
+</html>
